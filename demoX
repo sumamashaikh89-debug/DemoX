@@ -1,0 +1,200 @@
+‎# Requirements:
+‎# pip install python-telegram-bot==13.15
+‎
+‎import sqlite3
+‎import logging
+‎import random
+‎from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+‎from telegram.ext import Updater, CommandHandler, CallbackQueryHandler, CallbackContext, Filters
+‎
+‎# -------- CONFIG ----------
+‎TOKEN = "8416258513:AAFifIR-z97mWvMp9gvdZqe14PFKDUjn_6s"
+‎OWNER_ID = -1003121653234  # Apna numeric Telegram ID
+‎REQUIRED_CHANNELS = ["@hotsexies18more", "@shapatergroup"]  # 2 public channels/groups
+‎DB_FILE = "botdata.db"
+‎# ---------------------------
+‎
+‎logging.basicConfig(level=logging.INFO)
+‎logger = logging.getLogger(__name__)
+‎
+‎# --- DATABASE HELPERS ---
+‎def init_db():
+‎    conn = sqlite3.connect(DB_FILE)
+‎    cur = conn.cursor()
+‎    cur.execute("""CREATE TABLE IF NOT EXISTS videos (
+‎                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+‎                    url TEXT NOT NULL
+‎                )""")
+‎    cur.execute("""CREATE TABLE IF NOT EXISTS verified (
+‎                    user_id INTEGER PRIMARY KEY
+‎                )""")
+‎    conn.commit()
+‎    conn.close()
+‎
+‎def add_video_db(url):
+‎    conn = sqlite3.connect(DB_FILE)
+‎    cur = conn.cursor()
+‎    cur.execute("INSERT INTO videos (url) VALUES (?)", (url,))
+‎    conn.commit()
+‎    vid = cur.lastrowid
+‎    conn.close()
+‎    return vid
+‎
+‎def list_videos_db():
+‎    conn = sqlite3.connect(DB_FILE)
+‎    cur = conn.cursor()
+‎    cur.execute("SELECT id, url FROM videos ORDER BY id")
+‎    rows = cur.fetchall()
+‎    conn.close()
+‎    return rows
+‎
+‎def remove_video_db(vid):
+‎    conn = sqlite3.connect(DB_FILE)
+‎    cur = conn.cursor()
+‎    cur.execute("DELETE FROM videos WHERE id = ?", (vid,))
+‎    ok = cur.rowcount
+‎    conn.commit()
+‎    conn.close()
+‎    return ok
+‎
+‎def mark_verified(user_id):
+‎    conn = sqlite3.connect(DB_FILE)
+‎    cur = conn.cursor()
+‎    cur.execute("INSERT OR IGNORE INTO verified (user_id) VALUES (?)", (user_id,))
+‎    conn.commit()
+‎    conn.close()
+‎
+‎def is_verified(user_id):
+‎    conn = sqlite3.connect(DB_FILE)
+‎    cur = conn.cursor()
+‎    cur.execute("SELECT 1 FROM verified WHERE user_id = ?", (user_id,))
+‎    r = cur.fetchone()
+‎    conn.close()
+‎    return bool(r)
+‎
+‎# --- JOIN CHECK ---
+‎def user_in_channels(bot, user_id):
+‎    for ch in REQUIRED_CHANNELS:
+‎        try:
+‎            member = bot.get_chat_member(ch, user_id)
+‎            if member.status in ("left", "kicked"):
+‎                return False
+‎        except:
+‎            return False
+‎    return True
+‎
+‎# --- HANDLERS ---
+‎def start(update: Update, context: CallbackContext):
+‎    user = update.effective_user
+‎    chat_id = update.effective_chat.id
+‎
+‎    text = "Assalam-o-Alaikum!\n\nYe bot educational videos send karta hai. Pehle channels/groups join karein, phir 'Verify' dabayein."
+‎    kb = []
+‎    for ch in REQUIRED_CHANNELS:
+‎        kb.append([InlineKeyboardButton(f"Join {ch}", url=f"https://t.me/{ch.lstrip('@')}")])
+‎    kb.append([InlineKeyboardButton("Verify (Check Membership)", callback_data="verify")])
+‎    reply_markup = InlineKeyboardMarkup(kb)
+‎    context.bot.send_message(chat_id=chat_id, text=text, reply_markup=reply_markup)
+‎
+‎def button_cb(update: Update, context: CallbackContext):
+‎    query = update.callback_query
+‎    user = query.from_user
+‎    data = query.data
+‎    query.answer()
+‎
+‎    if data == "verify":
+‎        if user_in_channels(context.bot, user.id):
+‎            mark_verified(user.id)
+‎            query.edit_message_text("✅ Aap verify ho gaye hain. Ab /video bhejein to sexy video milegi.")
+‎        else:
+‎            query.edit_message_text("❌ Aap abhi required channels/groups ke member nahin hain. Pehle join karein phir Verify dabayein.")
+‎
+‎def video_cmd(update: Update, context: CallbackContext):
+‎    user = update.effective_user
+‎    chat_id = update.effective_chat.id
+‎
+‎    if not is_verified(user.id):
+‎        update.message.reply_text("Aap verified nahin hain. Pehle /start se Verify karein.")
+‎        return
+‎
+‎    videos = list_videos_db()
+‎    if not videos:
+‎        update.message.reply_text("Filhaal koi videos available nahin hain. Owner se rabta karein.")
+‎        return
+‎
+‎    vid = random.choice(videos)[1]
+‎    update.message.reply_text(f"Yeh aapki sexy video:\n{vid}")
+‎
+‎# --- OWNER COMMANDS ---
+‎def addvideo_cmd(update: Update, context: CallbackContext):
+‎    user = update.effective_user
+‎    if user.id != OWNER_ID:
+‎        update.message.reply_text("Sirf owner videos add kar sakta hai.")
+‎        return
+‎    args = context.args
+‎    if not args:
+‎        update.message.reply_text("Usage: /addvideo <video_url>")
+‎        return
+‎    url = args[0].strip()
+‎    if not (url.startswith("http://") or url.startswith("https://")):
+‎        update.message.reply_text("Please valid URL dein (http/https).")
+‎        return
+‎    vid = add_video_db(url)
+‎    update.message.reply_text(f"Video add ho gaya. ID: {vid}")
+‎
+‎def listvideos_cmd(update: Update, context: CallbackContext):
+‎    videos = list_videos_db()
+‎    if not videos:
+‎        update.message.reply_text("Koi videos nahin hain.")
+‎        return
+‎    text = "Videos list:\n\n"
+‎    for vid, url in videos:
+‎        text += f"{vid}: {url}\n"
+‎    update.message.reply_text(text)
+‎
+‎def removevideo_cmd(update: Update, context: CallbackContext):
+‎    user = update.effective_user
+‎    if user.id != OWNER_ID:
+‎        update.message.reply_text("Sirf owner hi video hata sakta hai.")
+‎        return
+‎    if not context.args:
+‎        update.message.reply_text("Usage: /removevideo <id>")
+‎        return
+‎    try:
+‎        vid = int(context.args[0])
+‎    except:
+‎        update.message.reply_text("ID number dein (e.g. 1).")
+‎        return
+‎    ok = remove_video_db(vid)
+‎    if ok:
+‎        update.message.reply_text(f"Video ID {vid} remove ho gaya.")
+‎    else:
+‎        update.message.reply_text("Invalid ID ya pehle se hat chuka hai.")
+‎
+‎def help_cmd(update: Update, context: CallbackContext):
+‎    txt = ("/start - start & verify\n"
+‎           "/video - get an educational video (only for verified users)\n"
+‎           "/addvideo <url> - owner only\n"
+‎           "/listvideos - list (owner)\n"
+‎           "/removevideo <id> - owner only\n")
+‎    update.message.reply_text(txt)
+‎
+‎def main():
+‎    init_db()
+‎    updater = Updater(TOKEN, use_context=True)
+‎    dp = updater.dispatcher
+‎
+‎    dp.add_handler(CommandHandler("start", start))
+‎    dp.add_handler(CallbackQueryHandler(button_cb))
+‎    dp.add_handler(CommandHandler("video", video_cmd, filters=Filters.private))
+‎    dp.add_handler(CommandHandler("addvideo", addvideo_cmd, filters=Filters.private))
+‎    dp.add_handler(CommandHandler("listvideos", listvideos_cmd, filters=Filters.private))
+‎    dp.add_handler(CommandHandler("removevideo", removevideo_cmd, filters=Filters.private))
+‎    dp.add_handler(CommandHandler("help", help_cmd))
+‎
+‎    updater.start_polling()
+‎    logger.info("Bot chal raha hai...")
+‎    updater.idle()
+‎
+‎if __name__ == "__main__":
+‎    main()
